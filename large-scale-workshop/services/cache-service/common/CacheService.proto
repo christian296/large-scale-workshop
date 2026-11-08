@@ -25,4 +25,6 @@ service CacheService {
 
     rpc IsAlive(google.protobuf.Empty) returns (google.protobuf.BoolValue);
 
+    rpc IsRoot(google.protobuf.Empty) returns (google.protobuf.BoolValue);
+
 }

@@ -4,7 +4,7 @@ import (
 	metaffi "github.com/MetaFFI/lang-plugin-go/api"
 	goruntime "github.com/MetaFFI/lang-plugin-go/go-runtime"
 	"github.com/MetaFFI/plugin-sdk/compiler/go/IDL"
-	"log")
+)
 
 type Chord struct {
 	handle goruntime.MetaFFIHandle
@@ -14,6 +14,8 @@ var openjdkRuntime *metaffi.MetaFFIRuntime
 var chordModule *metaffi.MetaFFIModule
 var newChord func(...interface{}) ([]interface{}, error)
 var joinChord func(...interface{}) ([]interface{}, error)
+
+// var leave func(...interface{}) ([]interface{}, error)
 var set func(...interface{}) ([]interface{}, error)
 var get func(...interface{}) ([]interface{}, error)
 var pdelete func(...interface{}) ([]interface{}, error)
@@ -30,9 +32,14 @@ func init() {
 		panic(err)
 	}
 
-	newChord, err = chordModule.Load("class=dht.Chord,callable=<init>",
-		[]IDL.MetaFFIType{IDL.STRING8, IDL.INT32},
-		[]IDL.MetaFFIType{IDL.HANDLE})
+	factoryModule, err := openjdkRuntime.LoadModule("./dht/ChordFactory.class")
+	if err != nil {
+		panic(err)
+	}
+
+	newChord, err = factoryModule.LoadWithAlias("class=dht.ChordFactory,callable=create",
+		[]IDL.MetaFFITypeInfo{{StringType: IDL.STRING8}, {StringType: IDL.INT32}},
+		[]IDL.MetaFFITypeInfo{{StringType: IDL.HANDLE, Alias: "dht.Chord"}})
 	if err != nil {
 		panic(err)
 	}
@@ -81,6 +88,12 @@ func init() {
 		panic(err)
 	}
 
+	// leave, err = chordModule.Load("class=dht.Chord,callable=Leave,instance_required",
+	// 	[]IDL.MetaFFIType{IDL.HANDLE}, nil,
+	// )
+	// if err != nil {
+	// 	panic(err)
+	// }
 }
 
 func NewChord(name string, port int32) (*Chord, error) {
@@ -104,11 +117,11 @@ func JoinChord(name string, root_node_name string, port int32) (*Chord, error) {
 }
 
 func (c *Chord) IsFirst() (bool, error) {
-	result, err := isFirst(c.handle)
+	res, err := isFirst(c.handle)
 	if err != nil {
 		return false, err
 	}
-	return result[0].(bool), nil
+	return res[0].(bool), nil
 }
 
 func (c *Chord) Set(key string, val string) error {
@@ -130,7 +143,6 @@ func (c *Chord) Delete(key string) error {
 }
 
 func (c *Chord) GetAllKeys() ([]string, error) {
-	log.Printf("-------------------seg- GetAllKeys in ????????????????")
 	res, err := getAllKeys(c.handle)
 	if err != nil {
 		return nil, err

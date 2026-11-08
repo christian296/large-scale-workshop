@@ -8,24 +8,35 @@ import (
 	"math/rand"
 	"os"
 	//"time"
-
 	"google.golang.org/grpc"
 	"gopkg.in/yaml.v2"
+	"path/filepath"
+	"runtime"
 
 	"github.com/pebbe/zmq4"
-	registryClient "github.com/sibaazab/large-scale-workshop.git/services/registry-service/client"
 	"github.com/sibaazab/large-scale-workshop.git/Config"
+	registryClient "github.com/sibaazab/large-scale-workshop.git/services/registry-service/client"
 	"google.golang.org/protobuf/proto"
 )
 
 type ServiceClientBase[client_t any] struct {
-    RegistryAddresses  []string
-    CreateClient      func(grpc.ClientConnInterface) client_t
-    ServiceName string
+	RegistryAddresses []string
+	CreateClient      func(grpc.ClientConnInterface) client_t
+	ServiceName       string
 }
 
 func (obj *ServiceClientBase[client_t]) LoadRegistryAddresses() {
-	configFile := "github.com/sibaazab/large-scale-workshop.git/services/common/RegistryAddresses.yaml"
+	//configFile := "github.com/sibaazab/large-scale-workshop.git/services/common/RegistryAddresses.yaml"
+	_, filename, _, ok := runtime.Caller(0)
+	if !ok {
+		log.Fatalf("failed to determine ServiceClientBase.go path")
+	}
+
+	configFile := filepath.Join(
+		filepath.Dir(filename),
+		"RegistryAddresses.yaml",
+	)
+
 	configData, err := os.ReadFile(configFile)
 	if err != nil {
 		log.Fatalf("error reading registry yaml file: %v", err)
@@ -47,41 +58,38 @@ func (obj *ServiceClientBase[client_t]) LoadRegistryAddresses() {
 func pickNode(nodes []string) (string, error) {
 
 	log.Printf("nodes= %v", nodes)
-    index := rand.Intn(len(nodes))
+	index := rand.Intn(len(nodes))
 	log.Printf("%v", nodes[index])
-    return nodes[index], nil
+	return nodes[index], nil
 }
 
 func (obj *ServiceClientBase[client_t]) Connect() (res client_t, closeFunc func(), err error) {
 
-	client:= registryClient.NewRegistryServiceClient(obj.RegistryAddresses)
-    nodes, err := client.Discover(obj.ServiceName)
+	client := registryClient.NewRegistryServiceClient(obj.RegistryAddresses)
+	nodes, err := client.Discover(obj.ServiceName)
 	log.Printf("5555555555555555555555555555555555555555555555555")
-	
 
 	if err != nil {
 		var empty client_t
-        return empty,nil, err
-    }
+		return empty, nil, err
+	}
 
-    nodeAddress, err := pickNode(nodes)
+	nodeAddress, err := pickNode(nodes)
 	log.Printf("5555555555555555555555555555555555555555555555555")
 
-    if err != nil {
-        var empty client_t
-        return empty, nil, fmt.Errorf("failed to pick node: %v", err)
-    }
+	if err != nil {
+		var empty client_t
+		return empty, nil, fmt.Errorf("failed to pick node: %v", err)
+	}
 
-    conn, err := grpc.Dial(nodeAddress, grpc.WithInsecure(), grpc.WithBlock())
-    if err != nil {
-        var empty client_t
-        return empty, nil, fmt.Errorf("failed to connect client to %v: %v", nodeAddress, err)
-    }
-    c := obj.CreateClient(conn)
-    return c, func() { conn.Close() }, nil
+	conn, err := grpc.Dial(nodeAddress, grpc.WithInsecure(), grpc.WithBlock())
+	if err != nil {
+		var empty client_t
+		return empty, nil, fmt.Errorf("failed to connect client to %v: %v", nodeAddress, err)
+	}
+	c := obj.CreateClient(conn)
+	return c, func(){ conn.Close() }, nil
 }
-
-
 
 func (obj *ServiceClientBase[client_t]) getMQNodes() ([]string, error) {
 	registryClient := registryClient.NewRegistryServiceClient([]string{"registryAddress"})
@@ -95,8 +103,6 @@ func (obj *ServiceClientBase[client_t]) getMQNodes() ([]string, error) {
 
 	return nodes, nil
 }
-
-
 
 func (obj *ServiceClientBase[client_t]) ConnectMQ() (socket *zmq4.Socket, err error) {
 	// Create a new ZeroMQ socket
@@ -124,29 +130,28 @@ func (obj *ServiceClientBase[client_t]) ConnectMQ() (socket *zmq4.Socket, err er
 	return socket, nil
 }
 
-
 // MarshaledCallParameter is a structure representing the marshaled call parameters.
 type MarshaledCallParameter struct {
-    Method string
-    Data   []byte
+	Method string
+	Data   []byte
 }
 
 // NewMarshaledCallParameter creates a new MarshaledCallParameter by serializing the given method and message.
 func NewMarshaledCallParameter(method string, msg proto.Message) (*MarshaledCallParameter, error) {
-    // Check if method is valid
-    if method == "" {
-        return nil, errors.New("method name cannot be empty")
-    }
-    
-    // Serialize the message to a byte slice
-    data, err := proto.Marshal(msg)
-    if err != nil {
-        return nil, err
-    }
-    
-    // Create and return the MarshaledCallParameter
-    return &MarshaledCallParameter{
-        Method: method,
-        Data:   data,
-    }, nil
+	// Check if method is valid
+	if method == "" {
+		return nil, errors.New("method name cannot be empty")
+	}
+
+	// Serialize the message to a byte slice
+	data, err := proto.Marshal(msg)
+	if err != nil {
+		return nil, err
+	}
+
+	// Create and return the MarshaledCallParameter
+	return &MarshaledCallParameter{
+		Method: method,
+		Data:   data,
+	}, nil
 }

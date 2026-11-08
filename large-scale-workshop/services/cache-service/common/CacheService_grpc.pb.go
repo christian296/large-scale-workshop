@@ -25,6 +25,7 @@ const (
 	CacheService_Get_FullMethodName     = "/cacheservice.CacheService/Get"
 	CacheService_Delete_FullMethodName  = "/cacheservice.CacheService/Delete"
 	CacheService_IsAlive_FullMethodName = "/cacheservice.CacheService/IsAlive"
+	CacheService_IsRoot_FullMethodName  = "/cacheservice.CacheService/IsRoot"
 )
 
 // CacheServiceClient is the client API for CacheService service.
@@ -35,6 +36,7 @@ type CacheServiceClient interface {
 	Get(ctx context.Context, in *wrappers.StringValue, opts ...grpc.CallOption) (*wrappers.StringValue, error)
 	Delete(ctx context.Context, in *wrappers.StringValue, opts ...grpc.CallOption) (*empty.Empty, error)
 	IsAlive(ctx context.Context, in *empty.Empty, opts ...grpc.CallOption) (*wrappers.BoolValue, error)
+	IsRoot(ctx context.Context, in *empty.Empty, opts ...grpc.CallOption) (*wrappers.BoolValue, error)
 }
 
 type cacheServiceClient struct {
@@ -81,6 +83,15 @@ func (c *cacheServiceClient) IsAlive(ctx context.Context, in *empty.Empty, opts 
 	return out, nil
 }
 
+func (c *cacheServiceClient) IsRoot(ctx context.Context, in *empty.Empty, opts ...grpc.CallOption) (*wrappers.BoolValue, error) {
+	out := new(wrappers.BoolValue)
+	err := c.cc.Invoke(ctx, CacheService_IsRoot_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CacheServiceServer is the server API for CacheService service.
 // All implementations must embed UnimplementedCacheServiceServer
 // for forward compatibility
@@ -89,6 +100,7 @@ type CacheServiceServer interface {
 	Get(context.Context, *wrappers.StringValue) (*wrappers.StringValue, error)
 	Delete(context.Context, *wrappers.StringValue) (*empty.Empty, error)
 	IsAlive(context.Context, *empty.Empty) (*wrappers.BoolValue, error)
+	IsRoot(context.Context, *empty.Empty) (*wrappers.BoolValue, error)
 	mustEmbedUnimplementedCacheServiceServer()
 }
 
@@ -107,6 +119,9 @@ func (UnimplementedCacheServiceServer) Delete(context.Context, *wrappers.StringV
 }
 func (UnimplementedCacheServiceServer) IsAlive(context.Context, *empty.Empty) (*wrappers.BoolValue, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method IsAlive not implemented")
+}
+func (UnimplementedCacheServiceServer) IsRoot(context.Context, *empty.Empty) (*wrappers.BoolValue, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method IsRoot not implemented")
 }
 func (UnimplementedCacheServiceServer) mustEmbedUnimplementedCacheServiceServer() {}
 
@@ -193,6 +208,24 @@ func _CacheService_IsAlive_Handler(srv interface{}, ctx context.Context, dec fun
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CacheService_IsRoot_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(empty.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CacheServiceServer).IsRoot(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CacheService_IsRoot_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CacheServiceServer).IsRoot(ctx, req.(*empty.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // CacheService_ServiceDesc is the grpc.ServiceDesc for CacheService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -215,6 +248,10 @@ var CacheService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "IsAlive",
 			Handler:    _CacheService_IsAlive_Handler,
+		},
+		{
+			MethodName: "IsRoot",
+			Handler:    _CacheService_IsRoot_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

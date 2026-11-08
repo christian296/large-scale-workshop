@@ -15,20 +15,25 @@ import (
 	"github.com/sibaazab/large-scale-workshop.git/utils"
 
 	//registeryService "github.com/sibaazab/large-scale-workshop.git/services/registry-service/service"
-	Chord "github.com/sibaazab/large-scale-workshop.git/output/dht"
+	//Chord "github.com/sibaazab/large-scale-workshop.git/output/dht"
+	dht "github.com/sibaazab/large-scale-workshop.git/services/registry-service/servant/dht"
 )
 
-
-
-
 type RegistryServiceServant struct {
-    mu       sync.Mutex
+	mu sync.Mutex
 	//services map[string]map[string]int
 }
 
 var r *RegistryServiceServant
 var isAliveCheck map[string]int
-var chord *Chord.Chord
+
+// var chord *Chord.Chord
+var chord *dht.Chord
+
+func init() {
+	r = &RegistryServiceServant{}
+	isAliveCheck = make(map[string]int)
+}
 
 // func init() {
 // 	r = &RegistryServiceServant{services: make(map[string]map[string]int)}
@@ -36,67 +41,67 @@ var chord *Chord.Chord
 // }
 
 func CreateChord(basePort, listenPort int) error {
-	var err   error
+	var err error
 
 	address := fmt.Sprintf(":%v", listenPort)
 	baseAddress := fmt.Sprintf(":%v", basePort)
 
 	if listenPort == basePort {
 		// Create a new Chord ring
-		chord, err = Chord.NewChord(address, 1099)
+		chord, err = dht.NewChord(address, 1099)
 		if err != nil {
 			return fmt.Errorf("failed to create Chord ring: %w", err)
 		}
 		utils.Logger.Printf("Chord ring created on %s", address)
 	} else {
 		// Join an existing Chord ring
-		chord, err = Chord.JoinChord(address, baseAddress, 1099)
+		chord, err = dht.JoinChord(address, baseAddress, 1099)
 		if err != nil {
 			return fmt.Errorf("failed to join Chord ring at %s: %w", baseAddress, err)
 		}
 		utils.Logger.Printf("Joined Chord ring on %s via %s", address, baseAddress)
 	}
 
-
 	return nil
 }
-
-
-
-
 func Register(serviceName string, address string) error {
-	 // Lockr.mu.Lock()  the mutex before modifying shared resources
-    //defer r.mu.Unlock()  // Ensure the mutex is unlocked when the function exits
-	log.Printf("we are in the servan registry-------------------")
+
 	CheckIfKeyInKeys(serviceName)
-	// Get the current addresses associated with the service
-	log.Printf("we are in the servan registry-------------------")
+
 	res, err := chord.Get(serviceName)
 	if err != nil {
 		return err
 	}
 
-	// Decode the result into a slice of addresses
 	addresses := strings.Split(res, ",")
+
 	if res == "" {
 		addresses = []string{}
 	}
-	// Append the new address and update the DHT entry
+
 	addresses = append(addresses, address)
-	err = chord.Set(serviceName, strings.Join(addresses, ","))
+
+	err = chord.Set(
+		serviceName,
+		strings.Join(addresses, ","),
+	)
+
 	if err != nil {
-		utils.Logger.Printf("Failed to register service %v on address %v\n", serviceName, address)
+		utils.Logger.Printf(
+			"Failed to register service %v on address %v\n",
+			serviceName,
+			address,
+		)
+
 		return err
 	}
 
 	return nil
 }
 
-
-
 func Unregister(serviceName string, address string) error {
-	r.mu.Lock()  // Lock the mutex before modifying shared resources
-    defer r.mu.Unlock()  // Ensure the mutex is unlocked when the function exits
+	r.mu.Lock()         // Lock the mutex before modifying shared resources
+	defer r.mu.Unlock() // Ensure the mutex is unlocked when the function exits
 
 	res, err := chord.Get(serviceName)
 	if err != nil {
@@ -127,14 +132,13 @@ func Unregister(serviceName string, address string) error {
 	return err
 }
 
-
 func Discover(serviceName string) []string {
 	res, err := chord.Get(serviceName)
 	if err != nil {
 		utils.Logger.Printf("Failed to discover services for %s: %v", serviceName, err)
 		return []string{}
 	}
-    
+
 	if res == "" {
 		return []string{}
 	}
@@ -143,48 +147,73 @@ func Discover(serviceName string) []string {
 	return addresses
 }
 
-
-
-
 func CheckIsAlive() {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 
 	for range ticker.C {
-	
+
 		utils.Logger.Printf("Started IsAlive check\n")
 		CheckAllNodesStatus()
-		
+
 	}
 }
-
 func CheckIfKeyInKeys(key string) {
-	log.Printf("we are in checkifkeyinkeys=")
-	if chord==nil{
-		log.Printf("----------------!!! the chord in banic!!!!!")
-	}
-	keys, err := chord.GetAllKeys()
-	log.Printf("we are in checkifkeyinkeys= %v", keys)
-	if err != nil {
-		utils.Logger.Printf("Failed to get all keys: %v\n", err)
-		return
-	}
-	if contains(keys, key) {
-		return
-	}
-	if err := chord.Set(key, ""); err != nil {
-		utils.Logger.Printf("Failed to set key %v: %v\n", key, err)
-	}
-}
 
-func contains(slice []string, item string) bool {
-	for _, v := range slice {
-		if v == item {
-			return true
+	keys, err := chord.GetAllKeys()
+
+	if err != nil {
+		utils.Logger.Printf(
+			"Failed to get all keys: %v\n",
+			err,
+		)
+		return
+	}
+
+	for _, k := range keys {
+		if k == key {
+			return
 		}
 	}
-	return false
+
+	err = chord.Set(key, "")
+
+	if err != nil {
+		utils.Logger.Printf(
+			"Failed to set key %v: %v\n",
+			key,
+			err,
+		)
+	}
 }
+
+// func CheckIfKeyInKeys(key string) {
+// 	log.Printf("we are in checkifkeyinkeys=")
+// 	if chord == nil {
+// 		log.Printf("----------------!!! the chord in banic!!!!!")
+// 	}
+// 	keys, err := chord.GetAllKeys()
+// 	log.Printf("we are in checkifkeyinkeys= %v", keys)
+// 	if err != nil {
+// 		utils.Logger.Printf("Failed to get all keys: %v\n", err)
+// 		return
+// 	}
+// 	if contains(keys, key) {
+// 		return
+// 	}
+// 	if err := chord.Set(key, ""); err != nil {
+// 		utils.Logger.Printf("Failed to set key %v: %v\n", key, err)
+// 	}
+// }
+
+// func contains(slice []string, item string) bool {
+// 	for _, v := range slice {
+// 		if v == item {
+// 			return true
+// 		}
+// 	}
+// 	return false
+// }
 
 func DeleteByValue(slice []string, x ...string) []string {
 	var result []string
@@ -203,14 +232,13 @@ func DeleteByValue(slice []string, x ...string) []string {
 	return result
 }
 
-
 func CheckAllNodesStatus() {
-	r.mu.Lock()  // Lock the mutex before modifying shared resources
-    defer r.mu.Unlock()  // Ensure the mutex is unlocked when the function exits
+	r.mu.Lock()         // Lock the mutex before modifying shared resources
+	defer r.mu.Unlock() // Ensure the mutex is unlocked when the function exits
 
 	log.Printf("-------------------seg- CheckAllNodesStatus in ????????????????")
 	services, err := chord.GetAllKeys()
-	
+
 	if err != nil {
 		utils.Logger.Printf("Failed to get all keys: %v\n", err)
 		return

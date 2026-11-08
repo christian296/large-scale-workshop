@@ -3,12 +3,12 @@ package CacheService
 import (
 	"context"
 
-	common "github.com/sibaazab/large-scale-workshop.git/services/common"
-	."github.com/sibaazab/large-scale-workshop.git/services/cache-service/common"
-	"github.com/sibaazab/large-scale-workshop.git/utils"
-	servant "github.com/sibaazab/large-scale-workshop.git/services/cache-service/servant"
 	"github.com/golang/protobuf/ptypes/empty"
 	"github.com/golang/protobuf/ptypes/wrappers"
+	. "github.com/sibaazab/large-scale-workshop.git/services/cache-service/common"
+	servant "github.com/sibaazab/large-scale-workshop.git/services/cache-service/servant"
+	common "github.com/sibaazab/large-scale-workshop.git/services/common"
+	"github.com/sibaazab/large-scale-workshop.git/utils"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
@@ -20,8 +20,13 @@ type cacheServiceImplementation struct {
 
 func Start(configData []byte) error {
 	bindgRPCToService := func(s grpc.ServiceRegistrar) { RegisterCacheServiceServer(s, &cacheServiceImplementation{}) }
-	startListening, unregister, port:= common.StartCache("CacheService", 0, bindgRPCToService)
-	servant.CreateChordFromConfig(port)
+	startListening, unregister, port := common.StartCache("CacheService", 0, bindgRPCToService)
+	_, err := servant.CreateChordFromConfig(port)
+	if err != nil {
+		unregister()
+		return err
+	}
+
 	defer unregister()
 	utils.Logger.Printf("CacheService server started on port: %v\n", port)
 	startListening()

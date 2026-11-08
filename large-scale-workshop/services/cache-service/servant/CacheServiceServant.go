@@ -7,6 +7,7 @@ import (
 	//"log"
 	//"net"
 	"fmt"
+	"net"
 	"os"
 
 	//"sync"
@@ -16,15 +17,16 @@ import (
 	//CacheService "github.com/sibaazab/large-scale-workshop.git/services/cache-service/common"
 	common "github.com/sibaazab/large-scale-workshop.git/services/common"
 	RegistryServiceClient "github.com/sibaazab/large-scale-workshop.git/services/registry-service/client"
-	Chord "github.com/sibaazab/large-scale-workshop.git/output/dht"
+	//Chord "github.com/sibaazab/large-scale-workshop.git/output/dht"
+	dht "github.com/sibaazab/large-scale-workshop.git/services/registry-service/servant/dht"
+
 	"github.com/sibaazab/large-scale-workshop.git/utils"
 	"gopkg.in/yaml.v2"
-
 )
 
-var chord *Chord.Chord
+var chord *dht.Chord
 
-func CreateChordFromConfig(port int) (*Chord.Chord, error) {
+func CreateChordFromConfig(port int) (*dht.Chord, error) {
 	// Ensure exactly one command-line argument for the configuration file
 	if len(os.Args) != 2 {
 		return nil, fmt.Errorf("expecting exactly one configuration file")
@@ -58,10 +60,21 @@ func CreateChordFromConfig(port int) (*Chord.Chord, error) {
 		return nil, fmt.Errorf("error discovering services: %w", err)
 	}
 
+	// Exclude this service before checking roots or deciding to create a ring.
+	otherNodes := serviceNodes[:0]
+	for _, node := range serviceNodes {
+		_, nodePort, err := net.SplitHostPort(node)
+		if err == nil && nodePort == fmt.Sprint(port) {
+			continue
+		}
+		otherNodes = append(otherNodes, node)
+	}
+	serviceNodes = otherNodes
+
 	// Initialize or join Chord ring
 	if len(serviceNodes) == 0 {
-		
-		chord, err := Chord.NewChord(fmt.Sprintf(":%v", port), 1099)
+
+		chord, err = dht.NewChord(fmt.Sprintf(":%v", port), 1100)
 		if err != nil {
 			return nil, fmt.Errorf("error creating new chord: %w", err)
 		}
@@ -76,11 +89,27 @@ func CreateChordFromConfig(port int) (*Chord.Chord, error) {
 			return nil, fmt.Errorf("error checking if node is root: %w", err)
 		}
 		if isRoot {
-			chord, err := Chord.JoinChord(fmt.Sprintf(":%v", port), node, 1099)
+			_, rootPort, err := net.SplitHostPort(node)
+			if err != nil {
+				return nil, fmt.Errorf(
+					"invalid cache node address %s: %w",
+					node,
+					err,
+				)
+			}
+
+			rootChordName := fmt.Sprintf(":%s", rootPort)
+
+			chord, err = dht.JoinChord(
+				fmt.Sprintf(":%v", port),
+				rootChordName,
+				1100,
+			)
 			if err != nil {
 				utils.Logger.Fatalf("Error joining chord: %v", err)
 				return nil, fmt.Errorf("error joining chord: %w", err)
 			}
+
 			return chord, nil
 		}
 	}
@@ -88,8 +117,6 @@ func CreateChordFromConfig(port int) (*Chord.Chord, error) {
 	// No root node found; this should not happen
 	return nil, fmt.Errorf("could not find a root node to join")
 }
-
-
 
 func Get(key string) (string, error) {
 	// Retrieve all keys
@@ -109,7 +136,7 @@ func Get(key string) (string, error) {
 	}
 
 	if !found {
-		return "", nil 
+		return "", nil
 	}
 
 	// Retrieve the value associated with the key

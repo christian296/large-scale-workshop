@@ -14,32 +14,40 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
-) 
-type testServiceImplementation struct{ 
-    UnimplementedTestServiceServer 
-} 
+)
 
-func Start(configData []byte) error { 
-	
-    bindgRPCToService := func(s grpc.ServiceRegistrar) { 
-        RegisterTestServiceServer(s, &testServiceImplementation{})
-    }
-    startListening, _, Port, _ := services.Start("TestService",0, bindgRPCToService, messageHandler) 
-	log.Printf("TestService listening on port %d", Port)
-	//defer unregister()
-	startListening()
-    return nil
+type testServiceImplementation struct {
+	UnimplementedTestServiceServer
 }
 
+func Start(configData []byte) error {
 
+	serviceInstance = &testServiceImplementation{}
 
+	bindgRPCToService := func(s grpc.ServiceRegistrar) {
+		RegisterTestServiceServer(s, serviceInstance)
+	}
 
-func (obj *testServiceImplementation) HelloWorld(ctxt context.Context,_ *emptypb.Empty) (res *wrapperspb.StringValue,err error) {
-    return wrapperspb.String(TestServiceServant.HelloWorld()),nil }
+	startListening, _, Port, _ := services.Start(
+		"TestService",
+		0,
+		bindgRPCToService,
+		messageHandler,
+	)
+
+	log.Printf("TestService listening on port %d", Port)
+
+	startListening()
+	return nil
+}
+
+func (obj *testServiceImplementation) HelloWorld(ctxt context.Context, _ *emptypb.Empty) (res *wrapperspb.StringValue, err error) {
+	return wrapperspb.String(TestServiceServant.HelloWorld()), nil
+}
 
 func (obj *testServiceImplementation) HelloToUser(ctxt context.Context, in *wrapperspb.StringValue) (res *wrapperspb.StringValue, err error) {
 	username := in.GetValue()
-	return wrapperspb.String(TestServiceServant.HelloToUser(username)),nil 
+	return wrapperspb.String(TestServiceServant.HelloToUser(username)), nil
 }
 func (obj *testServiceImplementation) WaitAndRand(seconds *wrapperspb.Int32Value, streamRet TestService_WaitAndRandServer) error {
 	log.Printf("WaitAndRand called")
@@ -49,15 +57,15 @@ func (obj *testServiceImplementation) WaitAndRand(seconds *wrapperspb.Int32Value
 	return TestServiceServant.WaitAndRand(seconds.Value, streamClient)
 }
 
-func (obj *testServiceImplementation) Store(ctxt context.Context,kv *StoreKeyValue) (_ *emptypb.Empty,err error) {
-	key :=kv.GetKey()
+func (obj *testServiceImplementation) Store(ctxt context.Context, kv *StoreKeyValue) (_ *emptypb.Empty, err error) {
+	key := kv.GetKey()
 	value := kv.GetValue()
 	//servant.cacheMap[key]=vlaue
 	err = TestServiceServant.Store(key, value)
 	return &emptypb.Empty{}, err
 }
 
-func (c *testServiceImplementation) Get(ctxt context.Context,in *wrapperspb.StringValue) (res *wrapperspb.StringValue,err error){
+func (c *testServiceImplementation) Get(ctxt context.Context, in *wrapperspb.StringValue) (res *wrapperspb.StringValue, err error) {
 	key := in.GetValue()
 	value, err := TestServiceServant.Get(key)
 	if err != nil {
@@ -65,14 +73,14 @@ func (c *testServiceImplementation) Get(ctxt context.Context,in *wrapperspb.Stri
 		return nil, err
 	}
 	//value:= servant.cacheMap[key]
-	return wrapperspb.String(value),nil
+	return wrapperspb.String(value), nil
 }
 
-func (c *testServiceImplementation) IsAlive(ctxt context.Context, _ *emptypb.Empty) (res *wrapperspb.BoolValue,err error){
-	return wrapperspb.Bool(TestServiceServant.IsAlive()),nil 
+func (c *testServiceImplementation) IsAlive(ctxt context.Context, _ *emptypb.Empty) (res *wrapperspb.BoolValue, err error) {
+	return wrapperspb.Bool(TestServiceServant.IsAlive()), nil
 }
 
-func (testServiceImplementation) ExtractLinksFromURL(ctxt context.Context, param *ExtractLinksFromURLParameters) (res *ExtractLinksFromURLReturnedValue,err error) {
+func (testServiceImplementation) ExtractLinksFromURL(ctxt context.Context, param *ExtractLinksFromURLParameters) (res *ExtractLinksFromURLReturnedValue, err error) {
 	linksArr, err := TestServiceServant.ExtractLinksFromURL(param.GetUrl(), param.GetDepth())
 	if err != nil {
 		log.Printf("error in test service extract links url")
@@ -82,12 +90,8 @@ func (testServiceImplementation) ExtractLinksFromURL(ctxt context.Context, param
 	return &ExtractLinksFromURLReturnedValue{Links: linksArr}, nil
 }
 
-
-
-
-
 var serviceInstance *testServiceImplementation
- 
+
 func handleHelloWorld(ctx context.Context, params []byte) (proto.Message, error) {
 	return serviceInstance.HelloWorld(ctx, &emptypb.Empty{})
 }
@@ -185,4 +189,3 @@ func messageHandler(method string, parameters []byte) (response proto.Message, e
 		return nil, fmt.Errorf("unknown method: %v", method)
 	}
 }
-

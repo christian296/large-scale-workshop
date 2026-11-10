@@ -89,7 +89,6 @@ func StartCache(serviceName string, grpcListenPort int, bindgRPCToService func(g
 	return startListening, unregisterFunc, port
 }
 
-// start without mq
 func Start(
 	serviceName string,
 	grpcListenPort int,
@@ -102,116 +101,172 @@ func Start(
 	listeningAddressNonAsync string,
 ) {
 
-	// Start synchronous gRPC only
+	// Start the synchronous gRPC server
 	listeningAddressNonAsync, grpcServer, startListening, port := startgRPC()
 
+	// Start the asynchronous ZeroMQ server
+	startMQ, listeningAddressAsync := bindMQToService(
+		0,
+		messageHandler,
+	)
+
+	// Bind the service implementation to the gRPC server
 	bindgRPCToService(grpcServer)
 
-	// Register ONLY the normal service.
-	unregisterFunc := registerAddress(
+	// Register the normal synchronous gRPC service
+	unregisterFuncNonAsync := registerAddress(
 		serviceName,
 		LoadRegistryAddresses(),
 		listeningAddressNonAsync,
 	)
 
+	// Register the ZeroMQ version under a separate service name
+	unregisterFuncAsync := registerAddress(
+		serviceName+"MQ",
+		LoadRegistryAddresses(),
+		listeningAddressAsync,
+	)
+
+	// Start the ZeroMQ listener in the background
+	go func() {
+		if unregisterFuncAsync != nil {
+			defer unregisterFuncAsync()
+		}
+
+		if startMQ != nil {
+			startMQ()
+		}
+	}()
+
 	return startListening,
-		unregisterFunc,
+		unregisterFuncNonAsync,
 		port,
 		listeningAddressNonAsync
 }
 
-// start with mq
-// func Start(serviceName string, grpcListenPort int, bindgRPCToService func(grpc.ServiceRegistrar), messageHandler func(method string, parameters []byte) (response proto.Message, err error)) (startListening func(), unregister func(), portNum int, listeningAddressNonAsync string) {
-// 	listeningAddressNonAsync, grpcServer, startListening, port := startgRPC()
-// 	var listeningAddressAsync string
-// 	startMQ, listeningAddressAsync := bindMQToService(0, messageHandler)
-// 	bindgRPCToService(grpcServer)
-// 	unregisterFuncNonAsync := registerAddress(serviceName, LoadRegistryAddresses(), listeningAddressNonAsync)
-// 	unregisterFuncAsync := registerAddress(serviceName+"MQ", LoadRegistryAddresses(), listeningAddressAsync)
-// 	go func() {
-// 		if unregisterFuncAsync != nil {
-// 			defer unregisterFuncAsync()
-// 		}
-// 		if startMQ != nil {
-// 			startMQ()
-// 		}
-// 	}()f
-// 	return startListening, unregisterFuncNonAsync, port, listeningAddressNonAsync
-// }
+func bindMQToService(
+	listenPort int,
+	messageHandler func(method string, parameters []byte) (response proto.Message, err error),
+) (
+	startMQ func(),
+	listeningAddress string,
+) {
 
-func bindMQToService(listenPort int, messageHandler func(method string, parameters []byte) (response proto.Message, err error)) (startMQ func(), listeningAddress string) {
-
+	// Create ZeroMQ REP socket
 	socket, err := zmq4.NewSocket(zmq4.REP)
 	if err != nil {
 		Logger.Fatalf("Failed to create a new zmq socket: %v", err)
 	}
+
+	// Choose listening address
 	if listenPort == 0 {
 		listeningAddress = "tcp://127.0.0.1:*"
 	} else {
 		listeningAddress = fmt.Sprintf("tcp://127.0.0.1:%v", listenPort)
 	}
+
+	// Bind socket
 	err = socket.Bind(listeningAddress)
 	if err != nil {
 		Logger.Fatalf("Failed to bind a zmq socket: %v", err)
 	}
+
+	// Get the real endpoint in case a random port was chosen
 	listeningAddress, err = socket.GetLastEndpoint()
 	if err != nil {
-		Logger.Fatalf("Failed to get listetning address of zmq socket: %v", err)
+		Logger.Fatalf("Failed to get listening address of zmq socket: %v", err)
 	}
 
+	// Blocking MQ listener
 	startMQ = func() {
 		for {
-			data, readerr := socket.RecvBytes(0)
-			if err != nil {
-				Logger.Printf("Failed to receive bytes from MQ socket: %v\n", readerr)
+			// Receive request
+			data, readErr := socket.RecvBytes(0)
+			if readErr != nil {
+				Logger.Printf(
+					"Failed to receive bytes from MQ socket: %v\n",
+					readErr,
+				)
 				continue
 			}
+
 			if len(data) == 0 {
 				continue
 			}
+
 			Logger.Printf("data len: %v\n", len(data))
 
-			go func(data []byte) {
-				var responseMessage ReturnValue
+			// Worker goroutine processes the request.
+			// This keeps the structure required by the workshop PDF.
+			responseChan := make(chan *ReturnValue, 1)
 
-				// Unmarshal the received data into CallParameters
+			go func(data []byte) {
+				responseMessage := &ReturnValue{}
+
+				// Decode CallParameters
 				callParams := &CallParameters{}
+
 				unmarshalErr := proto.Unmarshal(data, callParams)
-				if err != nil {
-					Logger.Printf("Failed to unmarshal data: %v\n", unmarshalErr)
+				if unmarshalErr != nil {
+					Logger.Printf(
+						"Failed to unmarshal data: %v\n",
+						unmarshalErr,
+					)
+
 					responseMessage.Error = unmarshalErr.Error()
-					sendResponse(socket, &responseMessage)
+					responseChan <- responseMessage
 					return
 				}
 
-				// Handle the message using messageHandler
-				handlerRes, handlerErr := messageHandler(callParams.Method, callParams.Data)
+				// Dispatch request to TestService messageHandler
+				handlerRes, handlerErr := messageHandler(
+					callParams.Method,
+					callParams.Data,
+				)
 
 				if handlerErr != nil {
-					Logger.Printf("Error in messageHandler: %v\n", handlerErr)
+					Logger.Printf(
+						"Error in messageHandler: %v\n",
+						handlerErr,
+					)
+
 					responseMessage.Error = handlerErr.Error()
 				}
 
-				// Marshal the response message if available
+				// Serialize the response protobuf
 				if handlerRes != nil {
 					marshalData, marshalErr := proto.Marshal(handlerRes)
+
 					if marshalErr != nil {
-						Logger.Printf("Failed to marshal response: %v\n", marshalErr)
+						Logger.Printf(
+							"Failed to marshal response: %v\n",
+							marshalErr,
+						)
+
 						responseMessage.Error = marshalErr.Error()
 					} else {
 						responseMessage.Data = marshalData
 					}
 				}
 
-				// Send the response back to the client
-				sendErr := sendResponse(socket, &responseMessage)
-				if sendErr != nil {
-					Logger.Printf("Failed to send response: %v\n", sendErr)
-				}
+				// Return processed response to the ZeroMQ listener
+				responseChan <- responseMessage
 			}(data)
-		}
 
+			// Wait for the goroutine to finish processing
+			responseMessage := <-responseChan
+
+			// REP socket must SEND before receiving the next request
+			sendErr := sendResponse(socket, responseMessage)
+			if sendErr != nil {
+				Logger.Printf(
+					"Failed to send response: %v\n",
+					sendErr,
+				)
+			}
+		}
 	}
+
 	return startMQ, listeningAddress
 }
 

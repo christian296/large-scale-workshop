@@ -88,17 +88,24 @@ func (obj *ServiceClientBase[client_t]) Connect() (res client_t, closeFunc func(
 		return empty, nil, fmt.Errorf("failed to connect client to %v: %v", nodeAddress, err)
 	}
 	c := obj.CreateClient(conn)
-	return c, func(){ conn.Close() }, nil
+	return c, func() { conn.Close() }, nil
 }
 
 func (obj *ServiceClientBase[client_t]) getMQNodes() ([]string, error) {
-	registryClient := registryClient.NewRegistryServiceClient([]string{"registryAddress"})
+	registryClient := registryClient.NewRegistryServiceClient(
+		obj.RegistryAddresses,
+	)
+
 	nodes, err := registryClient.Discover(obj.ServiceName + "MQ")
 	if err != nil {
 		return nil, fmt.Errorf("failed to discover MQ nodes: %v", err)
 	}
+
 	if len(nodes) == 0 {
-		return nil, fmt.Errorf("no MQ nodes found for service: %v", obj.ServiceName)
+		return nil, fmt.Errorf(
+			"no MQ nodes found for service: %v",
+			obj.ServiceName,
+		)
 	}
 
 	return nodes, nil
@@ -130,27 +137,21 @@ func (obj *ServiceClientBase[client_t]) ConnectMQ() (socket *zmq4.Socket, err er
 	return socket, nil
 }
 
-// MarshaledCallParameter is a structure representing the marshaled call parameters.
-type MarshaledCallParameter struct {
-	Method string
-	Data   []byte
-}
+func NewMarshaledCallParameter(
+	method string,
+	msg proto.Message,
+) (*CallParameters, error) {
 
-// NewMarshaledCallParameter creates a new MarshaledCallParameter by serializing the given method and message.
-func NewMarshaledCallParameter(method string, msg proto.Message) (*MarshaledCallParameter, error) {
-	// Check if method is valid
 	if method == "" {
 		return nil, errors.New("method name cannot be empty")
 	}
 
-	// Serialize the message to a byte slice
 	data, err := proto.Marshal(msg)
 	if err != nil {
 		return nil, err
 	}
 
-	// Create and return the MarshaledCallParameter
-	return &MarshaledCallParameter{
+	return &CallParameters{
 		Method: method,
 		Data:   data,
 	}, nil

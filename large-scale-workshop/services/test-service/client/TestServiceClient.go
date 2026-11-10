@@ -7,7 +7,7 @@ import (
 	services "github.com/sibaazab/large-scale-workshop.git/services/common"
 	service "github.com/sibaazab/large-scale-workshop.git/services/test-service/common"
 
-	zmq "github.com/pebbe/zmq4"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 )
@@ -30,7 +30,7 @@ func NewTestServiceClient() *TestServiceClient {
 }
 
 func (obj *TestServiceClient) HelloWorld() (string, error) {
-	
+
 	c, closeFunc, err := obj.Connect()
 	if err != nil {
 		return "", fmt.Errorf("could not connect: %v", err)
@@ -141,23 +141,50 @@ func (obj *TestServiceClient) HelloWorldAsync() (func() (string, error), error) 
 	if err != nil {
 		return nil, err
 	}
-	msg, err := services.NewMarshaledCallParameter("HelloWorld", &emptypb.Empty{})
+	msg, err := services.NewMarshaledCallParameter(
+		"HelloWorld",
+		&emptypb.Empty{},
+	)
 	if err != nil {
 		return nil, err
 	}
-	_, err = mqsocket.Send(string(msg.Data), zmq.Flag(0))
+
+	data, err := proto.Marshal(msg)
+	if err != nil {
+		return nil, err
+	}
+
+	_, err = mqsocket.SendBytes(data, 0)
 	if err != nil {
 		return nil, err
 	}
 	// return function (future pattern)
 	ret := func() (string, error) {
 		defer mqsocket.Close()
-		rv, err := mqsocket.Recv(0)
+
+		data, err := mqsocket.RecvBytes(0)
 		if err != nil {
 			return "", err
 		}
 
-		return rv, nil
+		// Decode the outer ZeroMQ response
+		rv := &services.ReturnValue{}
+		if err := proto.Unmarshal(data, rv); err != nil {
+			return "", err
+		}
+
+		// The server may have returned an error
+		if rv.Error != "" {
+			return "", fmt.Errorf("server error: %s", rv.Error)
+		}
+
+		// Decode the actual HelloWorld result
+		result := &wrapperspb.StringValue{}
+		if err := proto.Unmarshal(rv.Data, result); err != nil {
+			return "", err
+		}
+
+		return result.Value, nil
 	}
 	return ret, nil
 }

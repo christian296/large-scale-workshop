@@ -121,10 +121,14 @@ func Unregister(serviceName string, address string) error {
 			break
 		}
 	}
-	// Update or delete the entry in the DHT
+	// Update the entry in the DHT, retaining an empty value when no nodes remain.
 	if len(addresses) == 0 {
-		err = chord.Delete(serviceName)
-		log.Printf("service name deleted = %v", serviceName)
+		err = chord.Set(serviceName, "")
+		if err != nil {
+			utils.Logger.Printf("Failed to clear service %v: %v", serviceName, err)
+		} else {
+			log.Printf("service has no registered nodes = %v", serviceName)
+		}
 	} else {
 		err = chord.Set(serviceName, strings.Join(addresses, ","))
 	}
@@ -245,6 +249,10 @@ func CheckAllNodesStatus() {
 	}
 
 	for _, service := range services {
+		if strings.HasSuffix(service, "MQ") {
+			continue
+		}
+
 		nodes, err := chord.Get(service)
 		if err != nil {
 			utils.Logger.Printf("Failed to get nodes for service %v: %v\n", service, err)
@@ -289,8 +297,8 @@ func CheckAllNodesStatus() {
 func updateNodes(service string, nodesArr []string, nodesToDelete []string) {
 	nodesArr = DeleteByValue(nodesArr, nodesToDelete...)
 	if len(nodesArr) == 0 {
-		if err := chord.Delete(service); err != nil {
-			utils.Logger.Printf("Failed to delete service %v: %v\n", service, err)
+		if err := chord.Set(service, ""); err != nil {
+			utils.Logger.Printf("Failed to clear service %v: %v\n", service, err)
 		}
 	} else {
 		nodesStr := strings.Join(nodesArr, ",")
